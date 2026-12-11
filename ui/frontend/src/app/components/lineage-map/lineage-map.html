@@ -1,0 +1,45 @@
+<div class="intro">
+  <h2>Lineage map: how the business domains connect, end to end</h2>
+  <p>
+    One continuous chain from the raw exposure data a cedant submits, through every derived
+    domain, to the final treaty recoveries &mdash; for whichever run is selected in the toolbar.
+    Each card is a business domain; the chips inside it are the Snowflake tables that carry it,
+    with how many rows this run actually produced. Click any chip to open that table in the
+    Data Explorer.
+  </p>
+</div>
+
+@if (loading()) {
+  <div class="spinner-wrap"><mat-spinner diameter="40"></mat-spinner></div>
+} @else {
+  <div class="chain">
+    @for (d of domains(); track d.id; let isLast = $last) {
+      <div class="domain-row" [class]="'c-' + d.id">
+        <div class="rail">
+          <div class="dot"></div>
+          @if (!isLast) {
+            <div class="line"></div>
+          }
+        </div>
+
+        <div class="domain-card">
+          <h4>{{ d.title }}</h4>
+          <div class="chips">
+            @for (t of d.tables; track t.table) {
+              <button
+                type="button"
+                class="chip"
+                [class.ref-chip]="!t.run_scoped"
+                [matTooltip]="t.label + (t.run_scoped ? ' (this run)' : ' (shared reference)')"
+                (click)="openTable(t.schema, t.table)"
+              >
+                <span class="chip-label">{{ t.label }}</span>
+                <span class="chip-count">{{ fmtCount(t.row_count) }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+}

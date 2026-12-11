@@ -1,0 +1,145 @@
+.intro {
+  margin-bottom: 16px;
+
+  h2 {
+    margin: 0 0 8px;
+    color: #1b2a4a;
+    font-size: 1.3rem;
+  }
+
+  p {
+    color: #475569;
+    max-width: 950px;
+    line-height: 1.5;
+    font-size: 0.9rem;
+  }
+}
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.kpi-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+
+  &.accent {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+  }
+}
+
+.kpi-label {
+  font-size: 0.72rem;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  margin-bottom: 6px;
+}
+
+.kpi-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1b2a4a;
+}
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.chart-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+
+  h4 {
+    margin: 0 0 10px;
+    color: #334155;
+    font-size: 0.92rem;
+  }
+}
+
+.chart-box {
+  height: 230px;
+  position: relative;
+
+  &.tall {
+    height: 280px;
+  }
+}
+
+.top-treaties {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+
+  h4 {
+    margin: 0 0 10px;
+    color: #334155;
+  }
+}
+
+.treaty-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+
+  th {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 2px solid #e2e8f0;
+    color: #64748b;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+  }
+
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.type-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+
+  &[data-type='QS'] {
+    background: #dbeafe;
+    color: #1d4ed8;
+  }
+  &[data-type='XL'] {
+    background: #dcfce7;
+    color: #15803d;
+  }
+  &[data-type='AGG'] {
+    background: #fef3c7;
+    color: #b45309;
+  }
+}
+
+@media (max-width: 1100px) {
+  .kpi-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .chart-grid {
+    grid-template-columns: 1fr;
+  }
+}

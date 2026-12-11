@@ -1,0 +1,100 @@
+<div class="intro">
+  <h2>The final output: what this run produced</h2>
+  <p>
+    These numbers come from the selected run's persisted Snowflake tables (PLT_ADJUSTED, PLT_BU_SPLIT,
+    PRODUCTION.RECOVERIES), computed live via SQL aggregation &mdash; nothing here is pre-baked.
+    Note: "total recoveries" sums across all 50 illustrative, independent treaty programs applied to
+    the same gross loss, so it is not directly comparable 1:1 against the single gross-loss figure.
+  </p>
+</div>
+
+@if (summary(); as s) {
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Insured Value</div>
+      <div class="kpi-value">{{ fmtCurrency(s.total_tiv) }}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Total Gross Simulated Loss</div>
+      <div class="kpi-value">{{ fmtCurrency(s.total_gross_loss) }}</div>
+    </div>
+    <div class="kpi-card accent">
+      <div class="kpi-label">Total Recoveries (all 50 treaties)</div>
+      <div class="kpi-value">{{ fmtCurrency(s.total_recoveries) }}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Modelled Events</div>
+      <div class="kpi-value">{{ fmtNumber(s.num_events) }}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Treaties Applied</div>
+      <div class="kpi-value">{{ fmtNumber(s.num_treaties) }}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Exposure Locations</div>
+      <div class="kpi-value">{{ fmtNumber(s.num_locations) }}</div>
+    </div>
+  </div>
+}
+
+<div class="chart-grid">
+  <div class="chart-card">
+    <h4>Gross Simulated Loss by Year</h4>
+    @if (grossByYearChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="bar" [options]="barOptions"></canvas>
+      </div>
+    }
+  </div>
+
+  <div class="chart-card">
+    <h4>Recoveries by Treaty Type</h4>
+    @if (recoveriesByTypeChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="doughnut" [options]="pieOptions"></canvas>
+      </div>
+    }
+  </div>
+
+  <div class="chart-card">
+    <h4>Gross Loss by Peril</h4>
+    @if (grossByPerilChart(); as data) {
+      <div class="chart-box tall">
+        <canvas baseChart [data]="data" type="bar" [options]="horizontalBarOptions"></canvas>
+      </div>
+    }
+  </div>
+
+  <div class="chart-card">
+    <h4>Gross Loss by Business Unit</h4>
+    @if (grossByBuChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="pie" [options]="pieOptions"></canvas>
+      </div>
+    }
+  </div>
+</div>
+
+<div class="top-treaties">
+  <h4>Top 10 Treaties by Recovery</h4>
+  <table class="treaty-table">
+    <thead>
+      <tr>
+        <th>Treaty</th>
+        <th>Cedant</th>
+        <th>Type</th>
+        <th class="num">Total Recovery</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (t of topTreaties(); track t['TREATY_ID']) {
+        <tr>
+          <td>{{ t['TREATY_NAME'] }}</td>
+          <td>{{ t['CEDANT_NAME'] }}</td>
+          <td><span class="type-badge" [attr.data-type]="t['TYPE']">{{ t['TYPE'] }}</span></td>
+          <td class="num">{{ fmtCurrency($any(t['TOTAL_RECOVERY'])) }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,58 @@
+<mat-toolbar color="primary" class="toolbar">
+  <mat-icon class="brand-icon">insights</mat-icon>
+  <span class="brand">Chubb G-Risk &rarr; Snowflake</span>
+  <span class="brand-sub">Reinsurance Simulation Pipeline &mdash; Guided Dashboard</span>
+  <span class="spacer"></span>
+
+  @if (runState.runs().length > 0) {
+    <mat-form-field appearance="outline" class="run-picker" subscriptSizing="dynamic">
+      <mat-label>Run</mat-label>
+      <mat-select
+        [value]="runState.selectedRunId()"
+        (selectionChange)="onRunChange($event.value)"
+      >
+        @for (run of runState.runs(); track run.RUN_ID) {
+          <mat-option [value]="run.RUN_ID">{{ run.RUN_ID }} (seed {{ run.SEED }})</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  }
+</mat-toolbar>
+
+<mat-tab-group
+  class="main-tabs"
+  animationDuration="150ms"
+  [selectedIndex]="navState.selectedTabIndex()"
+  (selectedIndexChange)="navState.selectedTabIndex.set($event)"
+>
+  <mat-tab label="1. Business Process">
+    <ng-template matTabContent>
+      <app-overview></app-overview>
+    </ng-template>
+  </mat-tab>
+  <mat-tab label="2. Data Explorer">
+    <ng-template matTabContent>
+      <app-data-explorer></app-data-explorer>
+    </ng-template>
+  </mat-tab>
+  <mat-tab label="3. Final Output">
+    <ng-template matTabContent>
+      <app-final-output></app-final-output>
+    </ng-template>
+  </mat-tab>
+  <mat-tab label="4. Audit & Lineage">
+    <ng-template matTabContent>
+      <app-audit-lineage></app-audit-lineage>
+    </ng-template>
+  </mat-tab>
+  <mat-tab label="5. Lineage Map">
+    <ng-template matTabContent>
+      <app-lineage-map></app-lineage-map>
+    </ng-template>
+  </mat-tab>
+  <mat-tab label="6. Admin">
+    <ng-template matTabContent>
+      <app-admin></app-admin>
+    </ng-template>
+  </mat-tab>
+</mat-tab-group>

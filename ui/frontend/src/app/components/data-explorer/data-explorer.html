@@ -1,0 +1,72 @@
+<div class="explorer">
+  <aside class="sidebar">
+    @for (zone of zones(); track zone) {
+      <mat-expansion-panel [expanded]="true" class="zone-panel">
+        <mat-expansion-panel-header>
+          <mat-panel-title>{{ zone }}</mat-panel-title>
+        </mat-expansion-panel-header>
+        <mat-nav-list dense>
+          @for (t of tablesByZone()[zone]; track t.table) {
+            <a
+              mat-list-item
+              [class.active]="selected()?.table === t.table && selected()?.schema === t.schema"
+              (click)="select(t)"
+              [matTooltip]="t.description"
+              matTooltipPosition="right"
+            >
+              <span matListItemTitle>{{ t.label }}</span>
+              @if (!t.run_scoped) {
+                <span matListItemLine class="badge">reference</span>
+              }
+            </a>
+          }
+        </mat-nav-list>
+      </mat-expansion-panel>
+    }
+  </aside>
+
+  <section class="main">
+    @if (selected(); as meta) {
+      <div class="table-header">
+        <h3>{{ meta.label }}</h3>
+        <code class="fq-name">{{ meta.schema }}.{{ meta.table }}</code>
+        <p class="desc">{{ meta.description }}</p>
+      </div>
+
+      @if (loading()) {
+        <div class="spinner-wrap"><mat-spinner diameter="36"></mat-spinner></div>
+      } @else if (data(); as d) {
+        <div class="grid-wrap">
+          <table class="data-grid">
+            <thead>
+              <tr>
+                @for (col of d.columns; track col) {
+                  <th>{{ col }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of d.rows; track $index) {
+                <tr>
+                  @for (col of d.columns; track col) {
+                    <td>{{ cell(row, col) }}</td>
+                  }
+                </tr>
+              }
+              @if (d.rows.length === 0) {
+                <tr><td [attr.colspan]="d.columns.length" class="empty">No rows for this run.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <mat-paginator
+          [length]="d.total"
+          [pageSize]="pageSize"
+          [pageIndex]="pageIndex"
+          [pageSizeOptions]="[10, 25, 50, 100]"
+          (page)="onPage($event)"
+        ></mat-paginator>
+      }
+    }
+  </section>
+</div>

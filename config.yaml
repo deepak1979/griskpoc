@@ -1,0 +1,86 @@
+connection:
+  name: chubb_grisk       # Snowflake CLI/connector named connection (connections.toml)
+  database: GRISK_POC
+  warehouse: COMPUTE_WH
+
+schemas:
+  landing: LANDING
+  staging: STAGING
+  simulation: SIMULATION
+  production: PRODUCTION
+  audit: AUDIT
+  reporting: REPORTING
+
+seed: 42
+
+synth:
+  # ASSUMPTION: 500 events is a small-scale dev default. The build guide's target
+  # scale is ~20,000 events / ~50 treaties / 100,000 simulated years - override
+  # these via config for a full-scale run, nothing below is hardcoded in code.
+  num_events: 500
+  perils: [Wind, Flood, Quake]
+  regions: [NA_East, NA_West, NA_Gulf]
+  business_units: [Property, Casualty, Marine]
+  num_treaties: 50
+  num_years: 3
+  currencies: [USD, GBP, EUR]
+  treaty_currency: USD
+
+fx:
+  treaty_currency: USD
+  # ASSUMPTION: ELT rows carry no per-event date, so FX normalisation at the
+  # ELT stage uses a single configured as-of rate rather than the FX table's
+  # daily series (which only matters once rows have a real date, e.g. PLT).
+  as_of_date: "2026-01-01"
+  # ASSUMPTION: a region's native currency is fixed via config. Wave 1 is
+  # North America, so every region here is USD = treaty currency already;
+  # kept as a real mapping (not hardcoded) so a non-USD region is a config
+  # change, not a code change.
+  region_currency:
+    NA_East: USD
+    NA_West: USD
+    NA_Gulf: USD
+
+simulate:
+  # ASSUMPTION (guide step 6, needs client confirmation): simulating from
+  # ELT, not exposure data (ties to open question #2). Distribution fitted
+  # to mean_loss and a combined std (see src/simulate/engine.py) by the
+  # method of moments.
+  severity_distribution: gamma   # gamma | beta
+
+loading_factor:
+  # ASSUMPTION (guide step 3): fallback runs most to least specific.
+  fallback_levels: [bu_region_peril, bu_peril, region_peril, peril_default]
+
+glob:
+  tolerance: 1.0e-9
+
+# Settings for the "physical demo" run (src/physical/run_demo.py): builds
+# EXPOSURE data as the true input (not a direct ELT) and persists every
+# stage's output into real Snowflake tables for visualisation. Uses the
+# expanded 10-peril / 5-region reference catalog in
+# src/synth/reference_data.py rather than the smaller `synth:` defaults
+# above (which stay as they are - existing tests pass their own explicit
+# peril/region lists and are unaffected by this section).
+physical_demo:
+  seed: 100
+  num_locations: 400          # exposure records; kept small so the whole run is quick
+  max_perils_per_location: 3
+  num_years: 10                # guide target is 100,000; kept small per explicit request
+  num_treaties: 50
+  as_of_date: "2026-01-01"
+  currencies: [USD]
+  treaty_currency: USD
+  region_currency:             # Wave 1 NA - every region is USD
+    NA_Northeast: USD
+    NA_Southeast: USD
+    NA_Gulf: USD
+    NA_Midwest: USD
+    NA_West: USD
+  # ASSUMPTION: a small illustrative post-sim trend adjustment, just to
+  # exercise and populate Step 7's adjustment log with real data - not a
+  # real actuarial trend factor.
+  adjustment:
+    multiplier: 1.02
+    reason_code: ANNUAL_TREND_UPDATE
+    approver: physical-demo-run

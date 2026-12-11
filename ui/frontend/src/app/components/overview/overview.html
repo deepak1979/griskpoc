@@ -1,0 +1,44 @@
+<div class="intro">
+  <h2>From raw exposure to treaty recoveries</h2>
+  <p>
+    This prototype rebuilds Chubb's legacy G-Risk reinsurance simulation pipeline on Snowflake.
+    Each stage below turns the output of the previous one into something closer to a final answer:
+    what a treaty actually pays. Expand a stage to see why it exists, how it was built, and which
+    Snowflake tables hold its output &mdash; click a table chip to open it directly in the Data Explorer.
+  </p>
+</div>
+
+<mat-accordion [multi]="false" class="steps">
+  @for (step of steps(); track step.id) {
+    <mat-expansion-panel>
+      <mat-expansion-panel-header>
+        <mat-panel-title>{{ step.title }}</mat-panel-title>
+      </mat-expansion-panel-header>
+
+      <div class="step-body">
+        <div class="step-col">
+          <div class="step-label business">Business purpose</div>
+          <p>{{ step.business }}</p>
+        </div>
+        <div class="step-col">
+          <div class="step-label technical">What was built</div>
+          <p>{{ step.technical }}</p>
+        </div>
+        <div class="step-col">
+          <div class="step-label snowflake">Snowflake</div>
+          <p>{{ step.snowflake }}</p>
+        </div>
+      </div>
+
+      <div class="step-tables">
+        <span class="step-tables-label">Tables:</span>
+        @for (t of step.tables; track t) {
+          <button type="button" class="table-chip" (click)="openTable(t)">
+            <mat-icon class="chip-icon">table_chart</mat-icon>
+            {{ t }}
+          </button>
+        }
+      </div>
+    </mat-expansion-panel>
+  }
+</mat-accordion>

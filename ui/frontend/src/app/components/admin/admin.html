@@ -1,0 +1,105 @@
+<div class="intro">
+  <h2>Admin: spin up a brand new demo run</h2>
+  <p>
+    Generates a fresh, independent set of synthetic exposure data from scratch and runs the
+    <em>entire</em> pipeline end to end against Snowflake &mdash; exposure &rarr; ELT &rarr; loading
+    factors &rarr; FX &rarr; simulation &rarr; adjustment &rarr; GLOB split &rarr; all 50 treaties
+    &rarr; production write &mdash; using a new, isolated <code>run_id</code> so it never touches any
+    existing run's data. A full run against the real Snowflake account typically takes 1&ndash;3
+    minutes, driven mostly by the fixed cost of applying 50 treaties, not by how many exposures you ask for.
+  </p>
+</div>
+
+<div class="panel form-panel">
+  <div class="form-row">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Number of exposure locations</mat-label>
+      <input matInput type="number" [(ngModel)]="numLocations" [min]="minLocations" [max]="maxLocations" />
+      <span matTextSuffix>&nbsp;({{ minLocations }}&ndash;{{ maxLocations }})</span>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Seed (optional)</mat-label>
+      <input matInput type="number" [(ngModel)]="seed" placeholder="random if blank" />
+    </mat-form-field>
+
+    <button mat-flat-button color="primary" (click)="startRun()" [disabled]="submitting() || currentJob()?.status === 'running'">
+      <mat-icon>play_arrow</mat-icon>
+      Start Demo Run
+    </button>
+  </div>
+
+  @if (validationError(); as err) {
+    <div class="error-banner">{{ err }}</div>
+  }
+</div>
+
+@if (currentJob(); as job) {
+  <div class="panel run-panel">
+    <div class="run-header">
+      <h4>Run <code>{{ job.run_id }}</code></h4>
+      <span class="status-badge" [attr.data-status]="job.status">{{ job.status }}</span>
+    </div>
+
+    @if (job.status === 'running') {
+      <mat-progress-bar mode="indeterminate"></mat-progress-bar>
+    }
+
+    <div class="log-box">
+      @for (line of job.logs; track $index) {
+        <div class="log-line">{{ line }}</div>
+      }
+    </div>
+
+    @if (job.status === 'done' && job.summary) {
+      <div class="result-card">
+        <mat-icon class="result-icon">check_circle</mat-icon>
+        <div class="result-body">
+          <div class="result-title">Run complete</div>
+          <div class="result-grid">
+            @for (entry of summaryEntries(job.summary); track entry[0]) {
+              <div class="result-item">
+                <span class="result-label">{{ entry[0] }}</span>
+                <span class="result-value">{{ entry[1] }}</span>
+              </div>
+            }
+          </div>
+        </div>
+        <button mat-stroked-button color="primary" (click)="viewRun(job.run_id)">
+          View this run
+        </button>
+      </div>
+    }
+
+    @if (job.status === 'error') {
+      <div class="error-banner">{{ job.error }}</div>
+    }
+  </div>
+}
+
+@if (history().length > 0) {
+  <div class="panel">
+    <h4>Previous admin runs this session</h4>
+    <table class="history-table">
+      <thead>
+        <tr><th>Run</th><th>Locations</th><th>Seed</th><th>Status</th><th>Started</th><th></th></tr>
+      </thead>
+      <tbody>
+        @for (j of history(); track j.job_id) {
+          <tr>
+            <td><code>{{ j.run_id }}</code></td>
+            <td>{{ j.num_locations }}</td>
+            <td>{{ j.seed ?? 'random' }}</td>
+            <td><span class="status-badge" [attr.data-status]="j.status">{{ j.status }}</span></td>
+            <td>{{ j.created_at | slice:0:19 }}</td>
+            <td>
+              @if (j.status === 'done') {
+                <button mat-button color="primary" (click)="viewRun(j.run_id)">View</button>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

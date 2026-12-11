@@ -1,0 +1,111 @@
+.explorer {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.sidebar {
+  position: sticky;
+  top: 72px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
+}
+
+.zone-panel {
+  margin-bottom: 6px;
+  box-shadow: none !important;
+  border: 1px solid #e2e8f0;
+}
+
+a[mat-list-item] {
+  cursor: pointer;
+  border-radius: 6px;
+
+  &.active {
+    background: #eef2ff;
+    font-weight: 600;
+  }
+}
+
+.badge {
+  font-size: 0.68rem;
+  color: #0891b2;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.main {
+  min-width: 0;
+}
+
+.table-header {
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+    color: #1b2a4a;
+  }
+
+  .fq-name {
+    font-size: 0.78rem;
+    color: #64748b;
+    background: #f1f5f9;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .desc {
+    color: #475569;
+    font-size: 0.88rem;
+    margin: 6px 0 0;
+  }
+}
+
+.spinner-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 60px 0;
+}
+
+.grid-wrap {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.data-grid {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.82rem;
+  white-space: nowrap;
+
+  th {
+    position: sticky;
+    top: 0;
+    background: #1b2a4a;
+    color: #fff;
+    text-align: left;
+    padding: 8px 12px;
+    font-weight: 600;
+    z-index: 1;
+  }
+
+  td {
+    padding: 6px 12px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+
+  .empty {
+    text-align: center;
+    color: #94a3b8;
+    padding: 24px;
+    white-space: normal;
+  }
+}

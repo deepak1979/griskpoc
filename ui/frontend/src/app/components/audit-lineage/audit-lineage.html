@@ -1,0 +1,171 @@
+<div class="intro">
+  <h2>Audit &amp; lineage: proving the numbers, not just reporting them</h2>
+  <p>
+    Every pipeline stage writes a control total and, where relevant, exactly which factor or
+    adjustment it applied. This tab visualizes that trail: how much data moved through each zone,
+    how loading factors actually resolved, what the post-simulation adjustment changed, and &mdash;
+    the centerpiece &mdash; a full, click-to-trace path from a single modelled event all the way to
+    what a specific treaty recovered.
+  </p>
+</div>
+
+<div class="section-grid">
+  <div class="panel">
+    <h4>Data flow through LANDING / STAGING</h4>
+    <p class="hint">Row counts recorded at each zone transition &mdash; the same 84 events should
+      (and do) appear at every step.</p>
+    @if (ingestionChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="bar" [options]="horizontalBarOptions"></canvas>
+      </div>
+    }
+    @if (controlTotals(); as ct) {
+      <div class="production-summary">
+        <mat-icon class="ps-icon">inventory_2</mat-icon>
+        <div>
+          <strong>{{ ct.production_summary.n_writes }}</strong> treaty writes to PRODUCTION &middot;
+          <strong>{{ ct.production_summary.total_rows.toLocaleString() }}</strong> recovery rows &middot;
+          <strong>{{ fmtCurrency(ct.production_summary.total_recovery) }}</strong> logged in total
+        </div>
+      </div>
+    }
+  </div>
+
+  <div class="panel">
+    <h4>Loading factor fallback levels used</h4>
+    <p class="hint">Which level of the 4-level fallback actually resolved each event's factor &mdash;
+      a direct data-quality signal for the loading factor matrix.</p>
+    @if (fallbackChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="doughnut" [options]="doughnutOptions"></canvas>
+      </div>
+    }
+    @if (fallbackRows().length > 0 && !fallbackRows().some(r => r['LOADING_FALLBACK_LEVEL'] === 'bu_region_peril' || r['LOADING_FALLBACK_LEVEL'] === 'bu_peril')) {
+      <div class="insight">
+        <mat-icon class="insight-icon">lightbulb</mat-icon>
+        No event resolved via a BU-specific level &mdash; expected, since ELT rows carry no business
+        unit (see Step 3's design decision).
+      </div>
+    }
+  </div>
+</div>
+
+<div class="panel full-width">
+  <h4>Post-simulation adjustment audit trail</h4>
+  <p class="hint">Every adjustment is logged with a reason code and an approver &mdash; the original
+    PLT is never overwritten.</p>
+  <div class="adjustment-layout">
+    @if (adjustmentChart(); as data) {
+      <div class="chart-box">
+        <canvas baseChart [data]="data" type="bar" [options]="groupedBarOptions"></canvas>
+      </div>
+    }
+    <table class="adj-table">
+      <thead>
+        <tr><th>Reason</th><th>Approver</th><th>Rows</th><th>Multiplier</th><th>Before</th><th>After</th></tr>
+      </thead>
+      <tbody>
+        @for (a of adjustments(); track a['REASON_CODE']) {
+          <tr>
+            <td>{{ a['REASON_CODE'] }}</td>
+            <td>{{ a['APPROVER'] }}</td>
+            <td>{{ a['N_ROWS'] }}</td>
+            <td>{{ fmtPercent($any(a['AVG_MULTIPLIER']) - 1) }}</td>
+            <td>{{ fmtCurrency($any(a['TOTAL_ORIGINAL'])) }}</td>
+            <td>{{ fmtCurrency($any(a['TOTAL_ADJUSTED'])) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="panel full-width trace-panel">
+  <h4>Lineage trace explorer</h4>
+  <p class="hint">Pick a recovery below to trace it, step by step, all the way back to the modelled
+    event and the seed that produced it.</p>
+
+  <div class="trace-layout">
+    <div class="candidate-list">
+      @for (c of candidates(); track $index) {
+        <button
+          type="button"
+          class="candidate"
+          [class.active]="selectedCandidateIndex() === $index"
+          (click)="selectCandidate($index)"
+        >
+          <div class="candidate-event">{{ c['EVENT_NAME'] || ('Event #' + c['EVENT_ID']) }}</div>
+          <div class="candidate-meta">
+            {{ c['TREATY_NAME'] }} &middot; {{ c['TYPE'] }} &middot; {{ fmtCurrency($any(c['RECOVERY'])) }}
+          </div>
+        </button>
+      }
+    </div>
+
+    <div class="trace-flow">
+      @if (traceLoading()) {
+        <div class="spinner-wrap"><mat-spinner diameter="36"></mat-spinner></div>
+      } @else if (trace(); as t) {
+        <div class="flow-row">
+          <div class="flow-node run">
+            <div class="flow-label">Run &amp; Seed</div>
+            <div class="flow-title">Seed {{ t.run.seed }}</div>
+            <div class="flow-detail">{{ t.run.created_at }}</div>
+            <div class="flow-detail mono">{{ t.run.input_hash.slice(0, 16) }}&hellip;</div>
+          </div>
+
+          <mat-icon class="flow-arrow">arrow_forward</mat-icon>
+
+          <div class="flow-node event">
+            @if (t.exposure; as e) {
+              <div class="flow-label">Modelled Event</div>
+              <div class="flow-title">{{ e.event_name }}</div>
+              <div class="flow-detail">{{ e.peril_name }} &middot; {{ e.region_name }}</div>
+              <div class="flow-detail">Mean loss {{ fmtCurrency(e.mean_loss) }}</div>
+            }
+          </div>
+
+          <mat-icon class="flow-arrow">arrow_forward</mat-icon>
+
+          <div class="flow-node factor">
+            @if (t.loading_factor; as f) {
+              <div class="flow-label">Loading Factor</div>
+              <div class="flow-title">&times;{{ f.factor }}</div>
+              <div class="flow-detail">resolved via <code>{{ f.level }}</code></div>
+            }
+          </div>
+
+          <mat-icon class="flow-arrow">arrow_forward</mat-icon>
+
+          <div class="flow-node simulated">
+            <div class="flow-label">Simulated Loss</div>
+            <div class="flow-title">{{ fmtCurrency(t.simulated_loss) }}</div>
+            <div class="flow-detail">occurrence #{{ t.event_seq }} this year</div>
+          </div>
+
+          <mat-icon class="flow-arrow">arrow_forward</mat-icon>
+
+          <div class="flow-node adjustment">
+            @if (t.adjustment; as a) {
+              <div class="flow-label">Adjusted</div>
+              <div class="flow-title">{{ fmtCurrency(a.adjusted) }}</div>
+              <div class="flow-detail">{{ a.reason_code }}</div>
+              <div class="flow-detail">approved by {{ a.approver }}</div>
+            }
+          </div>
+
+          <mat-icon class="flow-arrow">arrow_forward</mat-icon>
+
+          <div class="flow-node treaty">
+            @if (t.treaty; as tr) {
+              <div class="flow-label">Treaty Recovery</div>
+              <div class="flow-title">{{ fmtCurrency(tr.recovery) }}</div>
+              <div class="flow-detail">{{ tr.treaty_name }}</div>
+              <div class="flow-detail">{{ tr.cedant_name }} &middot; {{ tr.type }}</div>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</div>

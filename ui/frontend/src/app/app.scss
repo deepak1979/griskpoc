@@ -1,0 +1,48 @@
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  gap: 12px;
+}
+
+.brand-icon {
+  margin-right: 8px;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 1.05rem;
+  letter-spacing: 0.2px;
+}
+
+.brand-sub {
+  font-size: 0.82rem;
+  opacity: 0.85;
+  margin-left: 10px;
+  font-weight: 400;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.run-picker {
+  width: 300px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+
+  ::ng-deep .mat-mdc-text-field-wrapper {
+    background: transparent;
+  }
+}
+
+.main-tabs {
+  display: block;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+::ng-deep .mat-mdc-tab-body-content {
+  padding: 20px 4px 40px;
+}

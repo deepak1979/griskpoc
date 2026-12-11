@@ -1,0 +1,9 @@
+pandas
+numpy
+scipy
+pyyaml
+pytest
+duckdb
+snowflake-connector-python
+snowflake-snowpark-python
+apache-airflow

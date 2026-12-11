@@ -1,0 +1,15 @@
+definition_version: '2'
+entities:
+  grisk_wizard:
+    type: streamlit
+    identifier:
+      name: GRISK_SIMULATION_WIZARD
+    main_file: streamlit_app.py
+    query_warehouse: COMPUTE_WH
+    stage: APPS.STREAMLIT_STAGE
+    title: "GRisk Simulation Wizard"
+    artifacts:
+      - streamlit_app.py
+      - pipeline_snowpark.py
+      - environment.yml
+      - engine
