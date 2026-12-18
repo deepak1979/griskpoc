@@ -1,0 +1,3 @@
+PortNumber,AccNumber,AccCurrency,PolNumber,PolPerilsCovered,PolInceptionDate,PolExpiryDate,PolPeril,LayerNumber,LayerParticipation,LayerLimit,LayerAttachment,OEDVersion
+1,SYN0001,GBP,Layer1,WW1,2026-01-01,2026-12-31,WW1,1,0.3,5000000.0,500000.0,latest version
+1,SYN0001,GBP,Layer2,WW1,2026-01-01,2026-12-31,WW1,2,0.3,100000000.0,5500000.0,latest version

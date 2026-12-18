@@ -1,0 +1,7 @@
+treaty_id,type,currency,premium,share,per_occ_cap,retention,limit,num_reinstatements,reinstatement_rate,annual_retention,annual_limit
+1,QS,GBP,250000.0,0.25,,,,,,,
+2,QS,GBP,180000.0,0.15,2500000.0,,,,,,
+3,XL,GBP,400000.0,,,500000.0,2000000.0,2.0,0.75,,
+4,XL,GBP,300000.0,,,2000000.0,3000000.0,1.0,1.0,,
+5,AGG,GBP,350000.0,,,,,,,1500000.0,8000000.0
+6,AGG,GBP,220000.0,,,,,,,3000000.0,12000000.0

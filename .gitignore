@@ -24,6 +24,10 @@ docs/estimation/_partial.xlsx
 *.log
 dags/.dag_state/
 
+# Upstream OasisLMF PiWind clone (Step 12 PoC) - reproduce with:
+#   git clone https://github.com/OasisLMF/OasisPiWind.git oasis-poc/piwind_model
+oasis-poc/piwind_model/
+
 # Credentials - never commit these
 connections.toml
 *.pem

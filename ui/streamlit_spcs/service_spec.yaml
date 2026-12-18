@@ -1,0 +1,19 @@
+spec:
+  containers:
+  - name: grisk-wizard
+    image: btedhna-vb49016.registry.snowflakecomputing.com/grisk_poc/apps/spcs_repo/grisk-wizard-spcs:latest
+    env:
+      SNOWFLAKE_WAREHOUSE: COMPUTE_WH
+      SNOWFLAKE_DATABASE: GRISK_POC
+      SNOWFLAKE_SCHEMA: APPS
+    resources:
+      requests:
+        cpu: 1
+        memory: 2Gi
+      limits:
+        cpu: 2
+        memory: 4Gi
+  endpoints:
+  - name: wizard-ui
+    port: 8501
+    public: true

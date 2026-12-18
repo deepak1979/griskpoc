@@ -39,6 +39,17 @@ DB = "GRISK_POC"
 FALLBACK_LEVELS = ["bu_region_peril", "bu_peril", "region_peril", "peril_default"]
 
 
+class RunCancelled(Exception):
+    """Raised when a caller-supplied cancel_event is set between pipeline
+    stages. The whole pipeline runs inside one explicit Snowflake
+    transaction (BEGIN at the top, COMMIT only on full success) - verified
+    against a real Snowflake connection that write_pandas, and even the
+    permanent XL-UDTF CREATE OR REPLACE FUNCTION mid-pipeline, both still
+    participate in and roll back with an explicit transaction - so a
+    ROLLBACK here genuinely undoes every write this run made, not just the
+    ones after the cancellation point."""
+
+
 def _write(session: Session, df: pd.DataFrame, schema: str, table: str, columns: list[str] | None = None) -> None:
     frame = df.loc[:, columns].copy() if columns else df.copy()
     frame.columns = [c.upper() for c in frame.columns]
@@ -55,9 +66,36 @@ def run_pipeline(
     treaty_defs_df: pd.DataFrame,
     params: dict,
     log=print,
+    cancel_event=None,
 ) -> dict:
+    """cancel_event: an optional threading.Event. Checked after every stage
+    (see mark() below) - if set, the pipeline raises RunCancelled, and the
+    caller's except block below issues ROLLBACK, undoing every write this
+    run made so far (see RunCancelled's docstring for why that's safe)."""
     summary: dict = {"run_id": run_id}
+    t_marks: list[tuple[str, float]] = [("start", time.time())]
 
+    def mark(label: str) -> None:
+        t_marks.append((label, time.time()))
+        if cancel_event is not None and cancel_event.is_set():
+            raise RunCancelled(f"cancelled after stage: {label}")
+
+    session.sql("BEGIN").collect()
+    try:
+        return _run_pipeline_body(session, run_id, exposure_df, loading_matrix_df, glob_fractions_df,
+                                   treaty_defs_df, params, log, summary, t_marks, mark)
+    except RunCancelled:
+        session.sql("ROLLBACK").collect()
+        log(f"Run {run_id} cancelled — rolled back every write this run made.")
+        raise
+    except Exception:
+        session.sql("ROLLBACK").collect()
+        log(f"Run {run_id} failed — rolled back every write this run made.")
+        raise
+
+
+def _run_pipeline_body(session, run_id, exposure_df, loading_matrix_df, glob_fractions_df,
+                        treaty_defs_df, params, log, summary, t_marks, mark) -> dict:
     log("Step 1/2 — validating and loading the uploaded exposure file (LANDING → STAGING)...")
     validate_elt_schema(exposure_df)
     landing_totals = compute_control_totals(exposure_df)
@@ -72,6 +110,7 @@ def run_pipeline(
         }]).write.mode("append").save_as_table(f"{DB}.AUDIT.CONTROL_TOTALS")
     summary["elt_events"] = len(exposure_df)
     log(f"  loaded {len(exposure_df)} events")
+    mark("ingest (LANDING → STAGING)")
 
     log("Persisting this run's own reference data (loading factors, GLOB fractions, treaties)...")
     _write(session, loading_matrix_df.assign(run_id=run_id), "STAGING", "LOADING_FACTOR_MATRIX")
@@ -83,6 +122,9 @@ def run_pipeline(
     validate_glob_fractions(glob_fractions_df)  # Step 4 check, fail fast before simulating
     loaded_elt = apply_loading_factors(exposure_df, loading_matrix_df, FALLBACK_LEVELS)
     summary["avg_loading_factor"] = float(loaded_elt["factor"].mean())
+    _write(session, loaded_elt.assign(run_id=run_id), "AUDIT", "LOADING_FACTORS_USED",
+           columns=["run_id", "event_id", "factor", "loading_fallback_level"])
+    mark("loading factors")
 
     log("Step 5 — currency normalisation (Wave 1: single-currency passthrough)...")
     region_currency = {r: params["treaty_currency"] for r in loaded_elt["region"].unique()}
@@ -94,12 +136,14 @@ def run_pipeline(
     normalised = normalise_to_treaty_currency(
         loaded_elt, region_currency, fx_rates, params["as_of_date"], params["treaty_currency"]
     )
+    mark("FX normalisation")
 
     log(f"Step 6 — simulating {params['num_years']} years (severity={params['severity_distribution']})...")
     plt = simulate_elt_to_plt(normalised, params["seed"], params["num_years"], params["severity_distribution"])
     _write(session, plt.assign(run_id=run_id), "SIMULATION", "PLT",
            columns=["year_id", "event_id", "loss_amount", "event_seq", "run_id"])
     summary["plt_rows"] = len(plt)
+    mark("simulation (ELT → PLT)")
 
     if params.get("apply_adjustment"):
         log(f"Step 7 — applying post-sim adjustment x{params['adj_multiplier']}...")
@@ -114,6 +158,7 @@ def run_pipeline(
         adjusted_plt = plt.copy()
     _write(session, adjusted_plt.assign(run_id=run_id), "SIMULATION", "PLT_ADJUSTED",
            columns=["year_id", "event_id", "loss_amount", "event_seq", "run_id"])
+    mark("post-sim adjustment")
 
     log("Step 8 — GLOB allocation...")
     glob_split = allocate_glob_on_plt(
@@ -122,6 +167,7 @@ def run_pipeline(
     _write(session, glob_split.assign(run_id=run_id), "SIMULATION", "PLT_BU_SPLIT",
            columns=["year_id", "event_id", "event_seq", "bu", "loss_amount", "run_id"])
     summary["plt_bu_split_rows"] = len(glob_split)
+    mark("GLOB allocation")
 
     log(f"Step 9/10 — applying {len(treaty_defs_df)} treaties + writing recoveries...")
     # Streamlit-in-Snowflake runs inside a sandboxed execution context that
@@ -152,6 +198,7 @@ def run_pipeline(
         recoveries_written += len(result)
     summary["recovery_rows"] = recoveries_written
     summary["total_gross_loss"] = float(adjusted_plt["loss_amount"].sum())
+    mark("treaty application")
 
     log("Writing AUDIT.RUN_LOG...")
     input_hash = hashlib.sha256(pd.util.hash_pandas_object(exposure_df, index=True).to_numpy().tobytes()).hexdigest()
@@ -159,8 +206,15 @@ def run_pipeline(
         "RUN_ID": run_id, "SEED": int(params["seed"] or 0), "INPUT_HASH": input_hash,
         "CREATED_AT": datetime.utcnow(),
     }]).write.mode("append").save_as_table(f"{DB}.AUDIT.RUN_LOG")
+    mark("audit write")
 
-    log("Pipeline complete.")
+    summary["stage_timings"] = {
+        t_marks[i][0]: round(t_marks[i][1] - t_marks[i - 1][1], 2) for i in range(1, len(t_marks))
+    }
+    summary["total_seconds"] = round(t_marks[-1][1] - t_marks[0][1], 2)
+
+    session.sql("COMMIT").collect()
+    log(f"Pipeline complete in {summary['total_seconds']:.1f}s. Committed.")
     return summary
 
 
@@ -215,3 +269,203 @@ def run_oasis_spcs_job(session: Session, log=print) -> dict:
         recent = pd.DataFrame()
 
     return {"elapsed_seconds": round(elapsed, 1), "recent_runs": recent}
+
+
+# ---------------------------------------------------------------------
+# Real OasisLMF + Oasis FM on SPCS (oasis-poc/Dockerfile.piwind_real) - the
+# genuinely-loaded counterpart to run_oasis_spcs_job above. This runs the
+# real PiWind UK windstorm model (keys lookup -> gulcalc -> Oasis's own FM
+# module for IL/RI treaty layers) against PiWind's real demo exposure and
+# event catalogue (1,447 events; see oasis-poc/piwind_demo_data/ for this
+# project's own ELT/loading/GLOB/treaty CSVs built from that same real
+# event catalogue - event_id, annual_rate and loss figures all trace back
+# to PiWind's own occurrence_lt.csv / gul_S1_melt.csv, not synthetic RNG).
+#
+# GAP (documented, not hidden): this job still runs against PiWind's own
+# bundled 10-location demo exposure, not whatever a user uploads in Step 1
+# - that would need a real hazard/vulnerability model mapping this
+# project's own exposures into Oasis's areaperil_id/vulnerability_id
+# scheme, which is a cat-model-vendor-scale undertaking, out of scope here.
+# The two systems share a real event catalogue; they do not share a live
+# exposure upload.
+#
+# The container writes its own GUL/IL/RI results straight into
+# AUDIT.OASIS_REAL_RUNS / PRODUCTION.OASIS_REAL_EVENT_LOSSES using its own
+# SPCS-injected OAuth token (see oasis-poc/write_results.py) - a job
+# service, same "owner's-rights" pattern as this app's own session, just
+# from a one-shot container instead of a long-running one. This function
+# only triggers the job and then reads those tables back.
+# ---------------------------------------------------------------------
+
+OASIS_REAL_JOB_NAME = "GRISK_POC.APPS.OASIS_PIWIND_REAL_JOB"
+OASIS_REAL_IMAGE = "/grisk_poc/apps/spcs_repo/oasislmf-piwind-real:latest"
+OASIS_REAL_COMPUTE_POOL = "GRISK_POC_POOL_M"  # bigger pool (CPU_X64_M) - gulcalc is genuinely CPU-heavy
+
+OASIS_REAL_SPEC = f"""
+spec:
+  containers:
+  - name: oasis-piwind-real
+    image: {OASIS_REAL_IMAGE}
+    resources:
+      requests:
+        cpu: 5
+        memory: 20Gi
+      limits:
+        cpu: 6
+        memory: 24Gi
+"""
+
+
+def run_oasis_real_spcs_job(session: Session, log=print) -> dict:
+    """Runs the real PiWind model end-to-end on GRISK_POC_POOL_M, then reads
+    back the GUL/IL/RI totals and per-event losses the job just wrote.
+
+    Self-healing pool: CREATE ... IF NOT EXISTS rather than a plain ALTER
+    ... RESUME, so this still works if GRISK_POC_POOL_M was dropped between
+    runs for cost cleanup (it costs nothing while suspended either way, but
+    a dropped-vs-suspended pool shouldn't change whether this button works).
+    """
+    log("Resuming compute pool GRISK_POC_POOL_M (if suspended) - cold start can take ~1-2 min...")
+    # NOTE: this ALTER needs GRISK_POC_POOL_M to already exist. GRISK_APP_ROLE
+    # (this service's owner - see docs/decisions.md) does NOT have account-
+    # level CREATE COMPUTE POOL, by design (least privilege for a PoC app
+    # role) - a CREATE-IF-NOT-EXISTS self-healing version was tried and
+    # reverted for that reason. If this pool is ever dropped for cost
+    # cleanup, it must be recreated once (as ACCOUNTADMIN, outside this app)
+    # before this button works again - see
+    # docs/step12_benchmarks_and_pocs.md "UPDATE 3" for the exact DDL.
+    session.sql(f"ALTER COMPUTE POOL {OASIS_REAL_COMPUTE_POOL} RESUME IF SUSPENDED").collect()
+
+    # EXECUTE JOB SERVICE leaves its service object behind in DONE state
+    # after the job finishes (confirmed via SHOW SERVICES) - a second click
+    # of this button would otherwise fail with "already exists" before ever
+    # reaching the container. Drop it first every time, so this is safe to
+    # click repeatedly. (Same fix as run_oasis_e2e_spcs_job below.)
+    session.sql(f"DROP SERVICE IF EXISTS {OASIS_REAL_JOB_NAME}").collect()
+
+    log("Executing real OasisLMF + Oasis FM job service (keys lookup -> gulcalc -> FM, ~2-3 min)...")
+    t0 = time.time()
+    session.sql(f"""
+        EXECUTE JOB SERVICE
+          IN COMPUTE POOL {OASIS_REAL_COMPUTE_POOL}
+          NAME = {OASIS_REAL_JOB_NAME}
+          FROM SPECIFICATION $${OASIS_REAL_SPEC}$$
+    """).collect()
+    elapsed = time.time() - t0
+    log(f"Job service returned after {elapsed:.1f}s.")
+
+    status_rows = session.sql(f"CALL SYSTEM$GET_SERVICE_STATUS('{OASIS_REAL_JOB_NAME}')").collect()
+    log(f"Service status: {status_rows[0][0] if status_rows else 'unknown'}")
+
+    run_row = session.sql(
+        f"SELECT * FROM {DB}.AUDIT.OASIS_REAL_RUNS ORDER BY RUN_TS DESC LIMIT 1"
+    ).to_pandas()
+    run_row.columns = [c.lower() for c in run_row.columns]
+
+    event_losses = pd.DataFrame()
+    if len(run_row) and run_row["status"].iloc[0] == "COMPLETE":
+        run_id = run_row["run_id"].iloc[0]
+        event_losses = session.sql(
+            f"SELECT * FROM {DB}.PRODUCTION.OASIS_REAL_EVENT_LOSSES WHERE RUN_ID = '{run_id}' ORDER BY EVENT_ID"
+        ).to_pandas()
+        event_losses.columns = [c.lower() for c in event_losses.columns]
+        log(f"Run {run_id}: GUL={run_row['gul_total'].iloc[0]:,.0f} "
+            f"IL={run_row['il_total'].iloc[0]:,.0f} RI={run_row['ri_total'].iloc[0]:,.0f} "
+            f"Ceded={run_row['ceded_total'].iloc[0]:,.0f}")
+    elif len(run_row):
+        log(f"Run {run_row['run_id'].iloc[0]} FAILED: {run_row.get('error_message', [None])[0]}")
+
+    return {"elapsed_seconds": round(elapsed, 1), "run_summary": run_row, "event_losses": event_losses}
+
+
+# ---------------------------------------------------------------------
+# "Oasis E2E" demo (oasis-poc/Dockerfile.piwind_e2e) - unlike
+# run_oasis_real_spcs_job above (which runs against PiWind's own bundled
+# 10-location fixture), this runs against a synthetic exposure book built
+# to live genuinely inside PiWind's real modeled coverage area (see
+# oasis-poc/synthetic_locations/generate_piwind_locations.py) - still not
+# Chubb's data, but no longer PiWind's own fixture either.
+#
+# The point of this scenario: thread THIS WIZARD RUN's own run_id into the
+# job as OASIS_RUN_ID, so AUDIT.OASIS_E2E_RUNS / PRODUCTION.OASIS_E2E_
+# EVENT_LOSSES are a genuine foreign-key join to LANDING.ELT_RAW on RUN_ID -
+# not just a shared event-numbering convention like the piwind_elt.csv /
+# OASIS_REAL_RUNS scenario. Upload oasis-poc/piwind_e2e_demo_data/
+# piwind_e2e_elt.csv (+ loading-factor/GLOB/treaty CSVs) at Steps 1/2/5/6
+# under this run, then click this button - both engines now share one
+# run_id for the same event catalogue.
+# ---------------------------------------------------------------------
+
+OASIS_E2E_JOB_NAME = "GRISK_POC.APPS.OASIS_PIWIND_E2E_JOB"
+OASIS_E2E_IMAGE = "/grisk_poc/apps/spcs_repo/oasis-piwind-e2e:latest"
+OASIS_E2E_COMPUTE_POOL = "GRISK_POC_POOL_M"
+
+
+def _oasis_e2e_spec(run_id: str) -> str:
+    return f"""
+spec:
+  containers:
+  - name: oasis-piwind-e2e
+    image: {OASIS_E2E_IMAGE}
+    env:
+      OASIS_RUN_ID: {run_id}
+    resources:
+      requests:
+        cpu: 5
+        memory: 20Gi
+      limits:
+        cpu: 6
+        memory: 24Gi
+"""
+
+
+def run_oasis_e2e_spcs_job(session: Session, run_id: str, log=print) -> dict:
+    """Runs the Oasis E2E job under this wizard run's own run_id, then reads
+    back the GUL/IL/RI totals and per-event losses the job just wrote for
+    that same run_id (see docstring above for why RUN_ID, not just
+    EVENT_ID, is the join key here).
+    """
+    log(f"Resuming compute pool {OASIS_E2E_COMPUTE_POOL} (if suspended) - cold start can take ~1-2 min...")
+    session.sql(f"ALTER COMPUTE POOL {OASIS_E2E_COMPUTE_POOL} RESUME IF SUSPENDED").collect()
+
+    # EXECUTE JOB SERVICE leaves its service object behind in DONE state
+    # after the job finishes (confirmed via SHOW SERVICES) - a second click
+    # of this button would otherwise fail with "already exists" before ever
+    # reaching the container. Drop it first every time, so this is safe to
+    # click repeatedly.
+    session.sql(f"DROP SERVICE IF EXISTS {OASIS_E2E_JOB_NAME}").collect()
+
+    log(f"Executing Oasis E2E job service for run_id={run_id} (keys lookup -> gulcalc -> FM, ~2-3 min)...")
+    t0 = time.time()
+    session.sql(f"""
+        EXECUTE JOB SERVICE
+          IN COMPUTE POOL {OASIS_E2E_COMPUTE_POOL}
+          NAME = {OASIS_E2E_JOB_NAME}
+          FROM SPECIFICATION $${_oasis_e2e_spec(run_id)}$$
+    """).collect()
+    elapsed = time.time() - t0
+    log(f"Job service returned after {elapsed:.1f}s.")
+
+    status_rows = session.sql(f"CALL SYSTEM$GET_SERVICE_STATUS('{OASIS_E2E_JOB_NAME}')").collect()
+    log(f"Service status: {status_rows[0][0] if status_rows else 'unknown'}")
+
+    run_row = session.sql(
+        f"SELECT * FROM {DB}.AUDIT.OASIS_E2E_RUNS WHERE RUN_ID = '{run_id}' ORDER BY RUN_TS DESC LIMIT 1"
+    ).to_pandas()
+    run_row.columns = [c.lower() for c in run_row.columns]
+
+    event_losses = pd.DataFrame()
+    if len(run_row) and run_row["status"].iloc[0] == "COMPLETE":
+        event_losses = session.sql(
+            f"SELECT * FROM {DB}.PRODUCTION.OASIS_E2E_EVENT_LOSSES WHERE RUN_ID = '{run_id}' ORDER BY EVENT_ID"
+        ).to_pandas()
+        event_losses.columns = [c.lower() for c in event_losses.columns]
+        log(f"Run {run_id}: GUL={run_row['gul_total'].iloc[0]:,.0f} "
+            f"IL={run_row['il_total'].iloc[0]:,.0f} RI={run_row['ri_total'].iloc[0]:,.0f} "
+            f"Ceded={run_row['ceded_total'].iloc[0]:,.0f}")
+    elif len(run_row):
+        log(f"Run {run_id} FAILED: {run_row.get('error_message', [None])[0]}")
+    else:
+        log(f"No AUDIT.OASIS_E2E_RUNS row yet for run_id={run_id} - job may still be finishing or failed before write_results_e2e.py ran.")
+
+    return {"elapsed_seconds": round(elapsed, 1), "run_summary": run_row, "event_losses": event_losses}

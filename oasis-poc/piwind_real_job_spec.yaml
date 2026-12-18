@@ -1,0 +1,11 @@
+spec:
+  containers:
+  - name: oasis-piwind-real
+    image: /grisk_poc/apps/spcs_repo/oasislmf-piwind-real:latest
+    resources:
+      requests:
+        cpu: 5
+        memory: 20Gi
+      limits:
+        cpu: 6
+        memory: 24Gi

@@ -1,0 +1,88 @@
+C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\vendored\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.5.0) or chardet (7.7.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.5.0) or chardet (7.7.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+Resuming compute pool GRISK_POC_POOL_M (if suspended) - cold start can take ~1-2 min...
+Executing Oasis E2E job service for run_id=e2e-proof-c6b33f80 (keys lookup -> gulcalc -> FM, ~2-3 min)...
+Traceback (most recent call last):
+  File "C:\Users\deepa\projects\chubb-grisk-poc\oasis-poc\synthetic_locations\retry_oasis_e2e.py", line 13, in <module>
+    result = run_oasis_e2e_spcs_job(session, RUN_ID, log=print)
+  File "C:\Users/deepa/projects/chubb-grisk-poc/ui/streamlit_spcs\pipeline_snowpark.py", line 431, in run_oasis_e2e_spcs_job
+    """).collect()
+         ~~~~~~~^^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\telemetry.py", line 295, in wrap
+    result = func(*args, **kwargs)
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\utils.py", line 1148, in call_wrapper
+    return func(*args, **kwargs)
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\dataframe.py", line 772, in collect
+    return self._internal_collect_with_tag_no_telemetry(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        statement_params=statement_params,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        **kwargs,
+        ^^^^^^^^^
+    )
+    ^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\dataframe.py", line 845, in _internal_collect_with_tag_no_telemetry
+    return self._session._conn.execute(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        self._plan,
+        ^^^^^^^^^^^
+    ...<12 lines>...
+        **kwargs,
+        ^^^^^^^^^
+    )
+    ^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 648, in execute
+    result_set, result_meta = self.get_result_set(
+                              ~~~~~~~~~~~~~~~~~~~^
+        plan,
+        ^^^^^
+    ...<7 lines>...
+        to_arrow=to_arrow,
+        ^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\analyzer\snowflake_plan.py", line 426, in wrap
+    raise ne.with_traceback(tb) from None
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\analyzer\snowflake_plan.py", line 179, in wrap
+    return func(*args, **kwargs)
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 770, in get_result_set
+    result = self.run_query(
+        final_query,
+    ...<12 lines>...
+        **kwargs,
+    )
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 137, in wrap
+    raise ex
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 131, in wrap
+    return func(*args, **kwargs)
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 544, in run_query
+    raise ex
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 529, in run_query
+    results_cursor = self.execute_and_notify_query_listener(
+        query, params=params, **kwargs
+    )
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 459, in execute_and_notify_query_listener
+    raise ex
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\snowpark\_internal\server_connection.py", line 450, in execute_and_notify_query_listener
+    results_cursor = self._cursor.execute(query, **kwargs)
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\cursor.py", line 1134, in execute
+    Error.errorhandler_wrapper(self.connection, self, error_class, errvalue)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\errors.py", line 286, in errorhandler_wrapper
+    handed_over = Error.hand_to_other_handler(
+        connection,
+    ...<2 lines>...
+        error_value,
+    )
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\errors.py", line 341, in hand_to_other_handler
+    cursor.errorhandler(connection, cursor, error_class, error_value)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\errors.py", line 217, in default_errorhandler
+    raise error_class(
+    ...<10 lines>...
+    )
+snowflake.snowpark.exceptions.SnowparkSQLException: (1304): 01c90bbf-0003-4efd-0001-e466001eb232: 002002 (42710): SQL compilation error:
+Object 'GRISK_POC.APPS.OASIS_PIWIND_E2E_JOB' already exists.

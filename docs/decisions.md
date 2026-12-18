@@ -414,6 +414,80 @@ recovery rows), and sample rows read as intended, e.g. `"Minor EQ Event -
 NA_West (#1)"` and `"Atlantic Coastal Mutual - Treaty 001"` rather than
 bare ids.
 
+## PiWind-grounded demo scenario (oasis-poc/piwind_demo_data/) - new ASSUMPTIONs
+
+Added alongside the existing NA Wave-1 `synth:` config (does not replace it)
+so this project's own Step 9 engine and Oasis LMF's own engine share a real
+event catalogue for a demo. See `oasis-poc/piwind_demo_data/README.md` for
+the full provenance of each CSV. New assumptions this introduced:
+
+1. **`std_indep` floor = 15% of mean_loss.** PiWind's own reference SDLoss
+   collapses to ~0 at per-event granularity for a 10-location demo
+   portfolio; this project's gamma-fit simulate step requires std > 0, so a
+   placeholder coefficient-of-variation was used. Not a real actuarial
+   figure - revisit if this scenario is ever used for anything beyond a demo.
+2. **`peril`="WS", `region`="UK" for every event.** PiWind is a single-peril
+   (UK windstorm) model; no per-event peril/region split exists upstream of
+   the exposure/location level, so every row got the same two values.
+3. **Single business unit ("Property") for this scenario**, unlike the NA
+   Wave-1 config's three BUs - GLOB fractions trivially sum to 1.00 for one
+   BU. Real multi-BU allocation for a PiWind-style book is unconfirmed.
+4. **Treaty terms (GBP, 6 treaties) sized by inspection** of this dataset's
+   actual loss scale (per-event mean loss £175k-£3.4M), not from any client
+   input - purely so the demo shows non-trivial, non-zero recoveries.
+5. **Oasis's own FM results use `SampleType == 1`** ("numerical"/sample-based
+   mean) consistently across GUL/IL/RI, not `SampleType == 2` (analytical
+   mean) - an arbitrary but consistent choice; see
+   `oasis-poc/write_results.py`.
+6. **Oasis's real engine run still uses PiWind's own bundled 10-location
+   demo exposure**, not any exposure a user uploads - see this project's
+   `docs/step12_benchmarks_and_pocs.md` "UPDATE 3" for why that gap was left
+   open rather than attempted (needs a real hazard/vulnerability model,
+   which is a cat-model-vendor-scale undertaking).
+7. **`GRISK_APP_ROLE` deliberately does NOT have account-level `CREATE
+   COMPUTE POOL`.** A self-healing version of `run_oasis_real_spcs_job()`
+   that recreated `GRISK_POC_POOL_M` on demand was tried and reverted for
+   this reason - least-privilege choice for a PoC app role, not an
+   oversight. Consequence: once `GRISK_POC_POOL_M` is dropped for cost
+   cleanup (as it was, after the UPDATE 3 verification), it must be
+   recreated once outside the app (as a role with that privilege) before
+   the wizard's "Run real Oasis LMF + FM" button works again - exact DDL in
+   `docs/step12_benchmarks_and_pocs.md` "UPDATE 3", point 6.
+
+8. **"Oasis E2E" demo scenario (`oasis-poc/piwind_e2e_demo_data/`)** - built
+   to answer "can we see a real end-to-end process, start to finish, with
+   one shared run_id?" without claiming it works for Chubb's own data:
+   - A synthetic 25-location exposure book
+     (`oasis-poc/synthetic_locations/generate_piwind_locations.py`) was
+     generated to sit **genuinely inside** PiWind's own real modeled
+     coverage area (real `area_peril_id` grid read from
+     `areaperil_dict.csv`: lat 52.7339933-52.7946584, lon
+     -0.9176515--0.8569864) with occupancy codes PiWind's own
+     `vulnerability_dict.csv` actually has curves for - not an arbitrary
+     bounding box, and not Chubb's data.
+   - Unlike `AUDIT.OASIS_REAL_RUNS` (which generates its own `run_id` and
+     only shares event numbering with the wizard's `LANDING.ELT_RAW`),
+     `oasis-poc/write_results_e2e.py` **requires** `OASIS_RUN_ID` to be set
+     and writes `AUDIT.OASIS_E2E_RUNS` / `PRODUCTION.OASIS_E2E_EVENT_LOSSES`
+     under that exact value - `run_oasis_e2e_spcs_job()` in
+     `pipeline_snowpark.py` passes the wizard's own run_id through, so this
+     is a genuine foreign key, not a coincidence of event IDs.
+   - `piwind_e2e_elt.csv`'s `mean_loss` values are this synthetic book's own
+     real computed GUL from Oasis's real engine (seed run `e2e-seed-run-01`:
+     478 non-zero-loss events, GUL total 552,058,025) - same derivation
+     method as `piwind_elt.csv` (occurrence_lt.csv for annual_rate, 15%
+     floor on std_indep), just one step further upstream.
+   - `piwind_e2e_treaties.csv` sized by inspection to this book's loss scale
+     (per-event mean loss GBP 5,661-12,183,687) - this run's particular
+     account.csv layers happen to cede ≈0 net (IL ≈ RI); a genuine result
+     of this book/layer combination, not a bug.
+   - **Still not a route to Chubb's own data**: this only works because the
+     25 locations were deliberately placed inside PiWind's tiny modeled
+     footprint. The underlying gap from point 6 above (no real
+     hazard/vulnerability model for arbitrary uploaded exposure) is
+     unchanged - this scenario demonstrates the plumbing, not a resolution
+     of that gap.
+
 ## Open questions still unresolved (guide section 7)
 
 Not yet answered by the client; nothing in the code guesses at these:

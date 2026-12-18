@@ -1,0 +1,15 @@
+C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\snowflake\connector\vendored\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.5.0) or chardet (7.7.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+C:\Users\deepa\AppData\Local\Programs\Python\Python313\Lib\site-packages\requests\__init__.py:113: RequestsDependencyWarning: urllib3 (2.5.0) or chardet (7.7.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+Resuming compute pool GRISK_POC_POOL_M (if suspended) - cold start can take ~1-2 min...
+Executing Oasis E2E job service for run_id=e2e-proof-c6b33f80 (keys lookup -> gulcalc -> FM, ~2-3 min)...
+Job service returned after 152.3s.
+Service status: [{"status":"DONE","message":"Completed successfully","containerName":"oasis-piwind-e2e","instanceId":"0","serviceName":"OASIS_PIWIND_E2E_JOB","image":"btedhna-vb49016.registry.snowflakecomputing.com/grisk_poc/apps/spcs_repo/oasis-piwind-e2e:latest","restartCount":0,"startTime":"","lastExitCode":0}]
+Run e2e-proof-c6b33f80: GUL=552,058,025 IL=105,780,200 RI=105,780,200 Ceded=0
+elapsed: 152.3
+               run_id                           run_ts  ...    status  error_message
+0  e2e-proof-c6b33f80 2026-12-13 08:03:27.292000-08:00  ...  COMPLETE            NaN
+
+[1 rows x 11 columns]
+[Row(PROJECT_ELT_ROWS=478, PROJECT_RECOVERY_ROWS=2516, OASIS_RUN_ROWS=1, OASIS_EVENT_ROWS=478)]

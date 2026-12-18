@@ -1,0 +1,33 @@
+FROM coreoasis/model_worker:latest
+
+USER root
+WORKDIR /home/worker/model
+
+# Real PiWind model data (event catalogue, keys lookup, exposure, config) -
+# baked into the image since SPCS job services don't support an arbitrary
+# host bind-mount the way local `docker run -v` does.
+COPY piwind_model/ /home/worker/model/
+
+# Drop the nested .git (not needed at runtime, just bloats the image).
+RUN rm -rf /home/worker/model/.git
+
+# Needed by write_results.py to push this run's GUL/IL/RI totals straight
+# into Snowflake using the container's own SPCS-injected OAuth token -
+# the base image has oasislmf's own stack but nothing Snowflake-aware.
+RUN pip3 install --no-cache-dir --break-system-packages snowflake-connector-python
+
+COPY write_results.py /home/worker/model/write_results.py
+
+# (stays root - no "worker" group exists on this base image, and this is a
+# one-shot batch job with no multi-tenant concern)
+
+# Clear whatever ENTRYPOINT the base image defines (it wraps CMD as args to
+# its own startup script) so this CMD runs standalone, the same way
+# `docker run --entrypoint="" ...` did for the local test.
+ENTRYPOINT []
+
+# Run the real end-to-end MDK command, then push its GUL/IL/RI results into
+# Snowflake, then exit with the model run's own exit code - this is a JOB
+# service (EXECUTE JOB SERVICE), not a long-running one, so it should
+# terminate on its own once both steps finish.
+CMD ["bash", "-lc", "oasislmf model run -C oasislmf.json; code=$?; echo \"OASISLMF_EXIT_CODE=$code\"; if [ $code -eq 0 ]; then python3 write_results.py; code=$?; fi; exit $code"]

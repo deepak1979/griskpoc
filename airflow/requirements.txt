@@ -1,0 +1,5 @@
+# Astro Runtime includes the following pre-installed providers packages: https://www.astronomer.io/docs/astro/runtime-image-architecture#provider-packages
+
+apache-airflow-providers-snowflake==6.4.0
+apache-airflow-providers-common-sql==1.27.2
+snowflake-snowpark-python>=1.20.0,<2.0.0

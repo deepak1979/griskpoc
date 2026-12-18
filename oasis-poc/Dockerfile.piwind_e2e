@@ -1,0 +1,45 @@
+FROM coreoasis/model_worker:latest
+
+USER root
+WORKDIR /home/worker/model
+
+# Real PiWind hazard model data (event catalogue, keys lookup, config) -
+# same base as Dockerfile.piwind_real. Baked in since SPCS job services
+# don't support an arbitrary host bind-mount the way local `docker run -v`
+# does.
+COPY piwind_model/ /home/worker/model/
+
+# Drop the nested .git (not needed at runtime, just bloats the image).
+RUN rm -rf /home/worker/model/.git
+
+# The "Oasis E2E" scenario: swap PiWind's own bundled 10-location demo
+# exposure for a synthetic book built to live genuinely inside PiWind's
+# real modeled coverage area (see
+# oasis-poc/synthetic_locations/generate_piwind_locations.py). Same
+# filenames oasislmf.json already points at (oed_location_csv /
+# oed_accounts_csv), so no config edit needed - this is a pure data swap.
+COPY piwind_e2e_demo_data/SourceLocOEDPiWind_E2E.csv tests/inputs/SourceLocOEDPiWind10.csv
+COPY piwind_e2e_demo_data/SourceAccOEDPiWind_E2E.csv tests/inputs/SourceAccOEDPiWind.csv
+
+# Needed by write_results_e2e.py to push this run's GUL/IL/RI totals
+# straight into Snowflake using the container's own SPCS-injected OAuth
+# token - the base image has oasislmf's own stack but nothing
+# Snowflake-aware.
+RUN pip3 install --no-cache-dir --break-system-packages snowflake-connector-python
+
+COPY write_results_e2e.py /home/worker/model/write_results_e2e.py
+
+# (stays root - no "worker" group exists on this base image, and this is a
+# one-shot batch job with no multi-tenant concern)
+
+# Clear whatever ENTRYPOINT the base image defines (it wraps CMD as args to
+# its own startup script) so this CMD runs standalone.
+ENTRYPOINT []
+
+# Run the real end-to-end MDK command against the swapped-in synthetic
+# exposure, then push its GUL/IL/RI results into Snowflake under the
+# wizard's own run_id (OASIS_RUN_ID), then exit with the model run's own
+# exit code - this is a JOB service (EXECUTE JOB SERVICE), not a
+# long-running one, so it should terminate on its own once both steps
+# finish.
+CMD ["bash", "-lc", "oasislmf model run -C oasislmf.json; code=$?; echo \"OASISLMF_EXIT_CODE=$code\"; if [ $code -eq 0 ]; then python3 write_results_e2e.py; code=$?; fi; exit $code"]

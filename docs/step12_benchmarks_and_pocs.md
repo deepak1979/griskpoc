@@ -123,6 +123,179 @@ via plain `pip install oasislmf`). Findings:
   recommended below is still the right next step, now with concrete
   calcrule mappings in hand rather than starting from zero.
 
+## Oasis LMF proof of concept - UPDATE 2: real PiWind data, real Docker run (inconclusive)
+
+A further follow-up session went past the earlier Windows-only `fmpy` test
+(hand-built synthetic FM structure files) to actually run the **real**
+`OasisPiWind` model end-to-end via Docker, to settle whether our synthetic
+`event_id`s would need remapping against PiWind's real event catalog before
+a "realistic" test was possible.
+
+**Real PiWind numbers** (from `github.com/OasisLMF/OasisPiWind`, fetched
+directly - not estimated): the model's real event catalog
+(`model_data/PiWind/events_p.csv`) has **1,447 events, `event_id` 1-1447,
+contiguous**; only 491 of those carry footprint rows in the bundled demo
+data. `model_id` ("PiWind") and `event_id` are different concepts entirely -
+one `model_id` names the whole catalog/version
+(`keys_data/PiWind/lookup_config.json`), `event_id` is the per-event key
+inside it. **Key finding: this distinction turned out not to matter for
+our actual integration point.** Oasis's financial module (`fmpy`, see
+UPDATE 1 above) treats `event_id` as an opaque key in the loss stream - it
+never validates it against `events_p.csv`/`footprint.csv` (that lookup only
+happens upstream, in `gulcalc`, which our "bring your own PLT" approach
+bypasses entirely). So remapping our synthetic `event_id`s into PiWind's
+1-1447 range would have been cosmetic only, not a real step toward
+"realistic" - it wouldn't touch the actual blocker below.
+
+**What was actually run**: cloned `OasisPiWind` (`oasis-poc/piwind_model/`,
+gitignored - reproduce with `git clone
+https://github.com/OasisLMF/OasisPiWind.git`), pulled the official
+`coreoasis/model_worker:latest` image (has `oasislmf` + compiled `ktools`
+for Linux, sidestepping the earlier Windows-only `select()` crash
+entirely), and ran `oasislmf model run -C oasislmf.json` inside it against
+PiWind's **own real bundled demo exposure** (`SourceLocOEDPiWind10.csv`,
+10 locations) and its real 1,447-event catalog - not our synthetic data.
+
+Result, **confirmed working end-to-end, no errors**: OED validation, keys
+lookup (40 items keyed, 20 key errors against the 10 demo locations), and
+full FM structure generation for both IL and RI layers (22 and 72 nodes
+respectively) - all against real PiWind data, in about 20 seconds.
+
+Result, **inconclusive**: the actual loss-computation step
+(`oasislmf.execution.runner.run`, which launches 8 parallel `gulcalc`
+workers per `oasislmf.json`'s `kernel_num_processes: 8`) printed `Gul
+starting (0/8 ready)` and never advanced past that for 66+ seconds, while
+the whole host sat at 96-99% CPU (confirmed via Windows `Get-Counter`) and
+even made the Docker CLI itself unresponsive to `docker ps`. The run was
+killed (`wsl --terminate docker-desktop`) at that point on request, before
+it either completed or threw a real error. The resource-monitor log left
+behind in the mounted volume
+(`runs/losses-*/log/resource_monitor.csv`) shows the `gulmc` worker
+processes genuinely consuming 30-38% CPU and ~875MB RAM each at the moment
+of the kill - i.e. **not a dead hang** - but whether they would have
+eventually reported ready (plausibly slow given the host was
+simultaneously running Docker Desktop, VS Code, and everything else this
+session had open) or were genuinely stuck on something is unresolved.
+
+**Net assessment, updated**: the earlier Windows-specific crash is
+confirmed fixed by running in a real Linux container (as expected). A new,
+different stall appeared at the `gulcalc` parallel-worker-startup step,
+with evidence pointing at resource contention rather than a hard bug, but
+this was not proven either way. **Next step, not yet done**: retry with
+`kernel_num_processes: 1` (serial, removes 8-way contention as a variable)
+on an otherwise-idle machine, with a multi-minute timeout before judging
+stuck vs. slow.
+
+## Oasis LMF proof of concept - UPDATE 3: resolved on SPCS, wired into the wizard, real FM treaty numbers
+
+Picks up directly from UPDATE 2's open question (stall vs. genuine bug).
+Resolution and everything built on top of it, in order:
+
+**1. The UPDATE 2 stall was resource contention, not a bug.** Moved the
+same image to a dedicated `CPU_X64_M` SPCS compute pool
+(`GRISK_POC_POOL_M`, created for this test: 6 vCPU / 28 GiB, vs. the laptop
+sharing CPU with Docker Desktop/VS Code/everything else). The full MDK run
+(`oasislmf model run -C oasislmf.json`) completed end to end in **132.66s**:
+keys lookup + FM structure generation in under a second (same as UPDATE 2),
+then `gulcalc` actually finished - all 8 workers ready, all 1,447 events
+processed in 55s - followed by 21s of IL/RI output processing (24 outputs).
+Exit code 0. This is the first time this project's real-PiWind attempt
+(real hazard data, real `gulcalc`, real FM) has gone all the way through.
+
+**2. The image push itself was also separately slow (~12-17KB/s) for
+unrelated reasons**, diagnosed and fixed in the same session: the user's
+actual upload bandwidth tested at ~41-49 Mbps (confirmed both natively and
+from inside the Docker VM) - the slow push was a single `docker push`
+connection stuck in a degraded state after sitting through earlier network
+congestion, not a bandwidth, registry, or latency problem. Killing it and
+re-pushing fresh resolved it (~6MB/s, finished in under a minute; later,
+unrelated pushes of small incremental changes took 5-12s).
+
+**3. Oasis's own FM treaty module genuinely works** - `il_output`/
+`ri_output` in `analysis_settings.json` (PiWind's own bundled config)
+request ORD "moment ELT" (`melt`) reports for all three perspectives:
+GUL (ground-up loss) = **235,819,240**, IL (insured/gross loss after policy
+terms) = **28,989,962**, RI (net loss after Oasis's own treaty recoveries)
+= **28,043,524**, so Ceded (IL - RI) = **946,438** against PiWind's own
+bundled 10-location demo exposure. This is Oasis's FM module actually
+applying policy and reinsurance layer terms, not this project's own QS/XL/
+AGG engine - a second, independent treaty-calculation engine, now proven on
+real SPCS compute.
+
+**4. Wired into the project, not left as a one-off job log**:
+   - `oasis-poc/Dockerfile.piwind_real` now runs `write_results.py` after
+     the model run, which reads the ORD `gul/il/ri_S*_melt.csv` outputs and
+     pushes GUL/IL/RI totals + per-event mean losses straight into
+     `AUDIT.OASIS_REAL_RUNS` / `PRODUCTION.OASIS_REAL_EVENT_LOSSES` (DDL:
+     `sql/ddl_oasis_real_results.sql`) using the container's own
+     SPCS-injected OAuth token - same "owner's-rights" pattern
+     `ui/streamlit_spcs/app.py` already used, just from a one-shot job.
+   - `pipeline_snowpark.py` (both `ui/streamlit_app/` and
+     `ui/streamlit_spcs/` - kept byte-identical per this project's existing
+     convention) gained `run_oasis_real_spcs_job()`, which executes that
+     job on `GRISK_POC_POOL_M` and reads the results back.
+   - Both wizard front ends gained a "Real OasisLMF + Oasis FM" section at
+     the bottom of Step 8 (next to the pre-existing illustrative-fixture
+     button), showing GUL/IL/RI/Ceded metrics and a per-event bar chart -
+     real numbers, not illustrative.
+   - `oasis-poc/piwind_demo_data/` (new): an ELT + loading-factor + GLOB +
+     treaty CSV set for **this project's own pipeline**, whose `event_id`
+     values and loss figures are derived from PiWind's real event catalogue
+     (occurrence rates from `occurrence_lt.csv`, mean losses from PiWind's
+     own reference `gul_S1_melt.csv`) rather than synthetic RNG - see that
+     folder's own README for exact provenance and every ASSUMPTION made
+     building it (also logged in `docs/decisions.md`). Additive: the
+     existing NA Wave-1 `synth:` config in `config.yaml` is untouched.
+
+**5. The gap that was NOT closed, by design**: Oasis's real engine still
+runs against **PiWind's own bundled exposure**, not whatever a user
+uploads via the wizard's Step 1. The two systems now share a real event
+catalogue (point 4's CSVs), but Oasis's `gulcalc`/`getmodel` would need a
+real hazard + vulnerability model (footprint/vulnerability tables keyed to
+areaperil_id/vulnerability_id) mapping this project's own exposures into
+Oasis's scheme to simulate anything this project's own users upload - that
+is cat-model-vendor-scale work, correctly out of scope for this PoC per the
+user's own instruction ("whatever treaty is a gap is fine, leave that").
+
+**Net assessment**: Steps 1-3 above answer UPDATE 2's open question
+definitively (contention, not a bug) and prove both the `gulcalc` loss
+simulation AND Oasis's own FM treaty module work for real on SPCS compute.
+Step 4 turns that from a one-off diagnostic log into a repeatable,
+UI-triggered part of this project. Step 5 is the one remaining, clearly
+documented gap - not attempted, not hidden.
+
+**6. Cost cleanup, and the one known limitation it creates.** After the
+above was verified, `GRISK_POC_POOL_M` was dropped (it cost nothing while
+suspended, but the user asked for it cleaned up regardless - the compute
+pool object itself, not just an idle node count, was the thing to remove).
+A self-healing `CREATE COMPUTE POOL IF NOT EXISTS` (so the wizard's button
+could recreate it automatically) was tried in `run_oasis_real_spcs_job()`
+and **reverted**: `GRISK_APP_ROLE` (the service's owner - see
+`docs/decisions.md`) deliberately has no account-level `CREATE COMPUTE
+POOL` privilege, by design, least-privilege choice for a PoC app role, so
+that statement would just fail from inside the service. The function still
+reads `ALTER COMPUTE POOL GRISK_POC_POOL_M RESUME IF SUSPENDED` - which
+needs the pool to already exist.
+
+**Known limitation, not hidden**: the "Run real Oasis LMF + FM" button
+in the wizard will fail with "pool does not exist" until `GRISK_POC_POOL_M`
+is recreated once, outside the app, as a role with `CREATE COMPUTE POOL`
+(e.g. via `snow sql` on the account's default/ACCOUNTADMIN connection):
+
+```sql
+CREATE COMPUTE POOL IF NOT EXISTS GRISK_POC_POOL_M
+  INSTANCE_FAMILY = CPU_X64_M
+  MIN_NODES = 1
+  MAX_NODES = 1
+  AUTO_SUSPEND_SECS = 120
+  AUTO_RESUME = TRUE
+  COMMENT = 'Dedicated bigger pool for the real PiWind gulcalc + FM job';
+GRANT USAGE, OPERATE, MONITOR ON COMPUTE POOL GRISK_POC_POOL_M TO ROLE GRISK_APP_ROLE;
+```
+
+Suspended (not dropped), it costs nothing - so this trade-off only matters
+if the pool is dropped again for cleanup between sessions.
+
 ### Original plan (still valid, not yet executed with Docker)
 
 What it would take:
